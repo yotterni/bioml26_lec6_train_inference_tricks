@@ -73,27 +73,28 @@ def plot_cached_attention(names, full_weights, cached_row):
     plt.show()
 
 
-def show_structures(reference, before, after):
-    """Display aligned before/after predictions alongside the experimental reference."""
-    reference_pdb = reference.pdb
-    before, before_rmsd = before
-    after, after_rmsd = after
+def show_structures(reference, before, after, lora=None):
+    """Overlay each aligned prediction on the reference in linked cartoon views."""
     import py3Dmol
     from IPython.display import HTML, display
 
+    panels = [('Before fine-tuning', before), ('Full fine-tuning', after)]
+    if lora is not None:
+        panels.append(('LoRA', lora))
+    titles = ''.join(
+        f'<span style="flex:1"><b>{label}</b> · Cα RMSD {rmsd:.2f} Å</span>'
+        for label, (_, rmsd) in panels
+    )
     display(HTML(f"""
     <div style="width:820px;max-width:100%;font-family:sans-serif">
       <p><b style="color:#2268a0">Blue</b> · ESM-2 prediction &emsp;
          <b style="color:#666">Gray</b> · experimental twitchin (1WIT)</p>
-      <div style="display:flex;text-align:center">
-        <span style="flex:1"><b>Before fine-tuning</b> · Cα RMSD {before_rmsd:.2f} Å</span>
-        <span style="flex:1"><b>After fine-tuning</b> · Cα RMSD {after_rmsd:.2f} Å</span>
-      </div>
+      <div style="display:flex;text-align:center">{titles}</div>
     </div>"""))
-    view = py3Dmol.view(width=820, height=350, viewergrid=(1, 2), linked=True)
-    for column, prediction in enumerate((before, after)):
+    view = py3Dmol.view(width=820, height=350, viewergrid=(1, len(panels)), linked=True)
+    for column, (_, (prediction, _rmsd)) in enumerate(panels):
         panel = (0, column)
-        view.addModel(reference_pdb, 'pdb', viewer=panel)
+        view.addModel(reference.pdb, 'pdb', viewer=panel)
         view.addModel(prediction, 'pdb', viewer=panel)
         view.setStyle({'model': 0}, {'cartoon': {'arrows': True, 'color': '#a0a5aa'}}, viewer=panel)
         view.setStyle({'model': 1}, {'cartoon': {'arrows': True, 'color': '#277ab5'}}, viewer=panel)
