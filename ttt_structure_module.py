@@ -102,8 +102,9 @@ def sequence_tokens(sequence, device):
 @dataclass
 class Reference:
     sequence: str
-    ca: np.ndarray
-    pdb: str
+    ca: np.ndarray | None = None
+    pdb: str | None = None
+    name: str = 'experimental twitchin (1WIT)'
 
 
 def load_twitchin():
@@ -119,9 +120,23 @@ def load_twitchin():
     return Reference(sequence, ca, text)
 
 
+def load_target(sequence):
+    sequence = ''.join(sequence.split()).upper()
+    if not sequence or any(aa not in residue_constants.restypes for aa in sequence):
+        raise ValueError('Expected a nonempty sequence of standard amino acid letters.')
+    twitchin = load_twitchin()
+    if sequence == twitchin.sequence:
+        return twitchin
+    return Reference(sequence, name='pretrained prediction')
+
+
 def predict_and_score(model, reference):
-    """Fold without structure labels, then align to the experimental Cα coordinates."""
+    """Align to the experiment, or to the first prediction when no experiment matches."""
     path = Path('assets/colab650m/esmfold_structure_module_only_650M.pt')
     head = StructureHead(path).to(next(model.parameters()).device)
     positions = head.predict(model, reference.sequence)
+    if reference.ca is None:
+        reference.ca = positions[:, 1].astype(np.float64)
+        reference.pdb, rmsd = aligned_pdb(positions, reference.sequence, reference.ca)
+        return reference.pdb, rmsd
     return aligned_pdb(positions, reference.sequence, reference.ca)

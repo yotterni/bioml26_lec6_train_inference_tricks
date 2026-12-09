@@ -73,6 +73,19 @@ def plot_cached_attention(names, full_weights, cached_row):
     plt.show()
 
 
+def plot_finetuning_losses(full_losses, lora_losses):
+    """Compare masked-token training loss at each optimizer update."""
+    from matplotlib.ticker import MaxNLocator
+
+    fig, ax = plt.subplots(figsize=(7, 3.2), layout='constrained')
+    for losses, label, style in [(full_losses, 'Full fine-tuning', 'o-'), (lora_losses, 'LoRA', 's--')]:
+        ax.plot(range(1, len(losses) + 1), losses, style, label=label, markersize=4)
+    ax.set(xlabel='Adam update', ylabel='Masked-token cross-entropy')
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.legend()
+    plt.show()
+
+
 def show_structures(reference, before, after, lora=None):
     """Overlay each aligned prediction on the reference in linked cartoon views."""
     import py3Dmol
@@ -81,17 +94,18 @@ def show_structures(reference, before, after, lora=None):
     panels = [('Before fine-tuning', before), ('Full fine-tuning', after)]
     if lora is not None:
         panels.append(('LoRA', lora))
+    width = 864  # Divides evenly into two or three WebGL viewports.
     titles = ''.join(
         f'<span style="flex:1"><b>{label}</b> · Cα RMSD {rmsd:.2f} Å</span>'
         for label, (_, rmsd) in panels
     )
     display(HTML(f"""
-    <div style="width:820px;max-width:100%;font-family:sans-serif">
+    <div style="width:{width}px;max-width:100%;font-family:sans-serif">
       <p><b style="color:#2268a0">Blue</b> · ESM-2 prediction &emsp;
-         <b style="color:#666">Gray</b> · experimental twitchin (1WIT)</p>
+         <b style="color:#666">Gray</b> · {reference.name}</p>
       <div style="display:flex;text-align:center">{titles}</div>
     </div>"""))
-    view = py3Dmol.view(width=820, height=350, viewergrid=(1, len(panels)), linked=True)
+    view = py3Dmol.view(width=width, height=350, viewergrid=(1, len(panels)), linked=True)
     for column, (_, (prediction, _rmsd)) in enumerate(panels):
         panel = (0, column)
         view.addModel(reference.pdb, 'pdb', viewer=panel)
