@@ -115,3 +115,14 @@ def show_structures(reference, before, after, lora=None):
     view.zoomTo({'model': 0})
     view.zoom(0.9)
     view.show()
+
+
+def show_prediction(prediction):
+    """Display a single predicted structure as a cartoon."""
+    import py3Dmol
+
+    view = py3Dmol.view(width=432, height=320)
+    view.addModel(prediction, 'pdb')
+    view.setStyle({}, {'cartoon': {'arrows': True, 'color': '#277ab5'}})
+    view.zoomTo()
+    view.show()

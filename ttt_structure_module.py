@@ -18,6 +18,7 @@ from omegaconf import DictConfig
 from omegaconf.base import ContainerMetadata, Metadata
 from omegaconf.nodes import AnyNode
 from torch import nn
+from transformers import EsmForMaskedLM
 from transformers.models.esm.configuration_esm import TrunkConfig
 from transformers.models.esm.modeling_esmfold import EsmFoldingTrunk
 from transformers.models.esm.openfold_utils import protein as pdb
@@ -79,6 +80,10 @@ def aligned_pdb(positions, sequence, target_ca):
     aligner.set(target_ca, positions[:, 1].astype(np.float64))
     aligner.run()
     rotation, translation = aligner.get_rotran()
+    return positions_to_pdb(positions @ rotation + translation, sequence), aligner.get_rms()
+
+
+def positions_to_pdb(positions, sequence):
     xyz = np.zeros((len(sequence), 37, 3))
     mask = np.zeros((len(sequence), 37))
     for i, residue in enumerate(sequence):
@@ -86,13 +91,12 @@ def aligned_pdb(positions, sequence, target_ca):
         for j, atom in enumerate(residue_constants.restype_name_to_atom14_names[name]):
             if atom:
                 slot = residue_constants.atom_order[atom]
-                xyz[i, slot] = positions[i, j] @ rotation + translation
+                xyz[i, slot] = positions[i, j]
                 mask[i, slot] = 1
     aa = np.array([residue_constants.restype_order[r] for r in sequence])
     structure = pdb.Protein(xyz, aa, mask, np.arange(1, len(sequence) + 1),
                             np.zeros_like(mask), chain_index=np.zeros(len(sequence), dtype=int))
-    return pdb.to_pdb(structure), aligner.get_rms()
-
+    return pdb.to_pdb(structure)
 
 
 def sequence_tokens(sequence, device):
@@ -120,23 +124,48 @@ def load_twitchin():
     return Reference(sequence, ca, text)
 
 
-def load_target(sequence):
+def normalize_sequence(sequence):
     sequence = ''.join(sequence.split()).upper()
     if not sequence or any(aa not in residue_constants.restypes for aa in sequence):
         raise ValueError('Expected a nonempty sequence of standard amino acid letters.')
+    return sequence
+
+
+def load_target(sequence):
+    """Resolve the target for older notebook copies that call this entry point."""
+    sequence = normalize_sequence(sequence)
     twitchin = load_twitchin()
     if sequence == twitchin.sequence:
         return twitchin
     return Reference(sequence, name='pretrained prediction')
 
 
-def predict_and_score(model, reference):
-    """Align to the experiment, or to the first prediction when no experiment matches."""
+def load_pretrained_model(device):
+    assets = Path('assets/colab650m')
+    model_id = str(assets) if (assets / 'model.safetensors').is_file() else 'facebook/esm2_t33_650M_UR50D'
+    return EsmForMaskedLM.from_pretrained(
+        model_id, revision='08e4846e537177426273712802403f7ba8261b6c', low_cpu_mem_usage=True
+    ).to(device)
+
+
+def predict_positions(model, sequence):
     path = Path('assets/colab650m/esmfold_structure_module_only_650M.pt')
     head = StructureHead(path).to(next(model.parameters()).device)
-    positions = head.predict(model, reference.sequence)
+    return head.predict(model, sequence)
+
+
+def predict_and_score(model, reference):
+    """Align the prediction to the target’s reference coordinates."""
+    positions = predict_positions(model, reference.sequence)
     if reference.ca is None:
         reference.ca = positions[:, 1].astype(np.float64)
         reference.pdb, rmsd = aligned_pdb(positions, reference.sequence, reference.ca)
         return reference.pdb, rmsd
     return aligned_pdb(positions, reference.sequence, reference.ca)
+
+
+@torch.inference_mode()
+def fold_sequence(sequence, device):
+    sequence = normalize_sequence(sequence)
+    model = load_pretrained_model(device)
+    return positions_to_pdb(predict_positions(model, sequence), sequence)
