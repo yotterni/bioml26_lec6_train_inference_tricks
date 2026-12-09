@@ -165,7 +165,8 @@ def predict_and_score(model, reference):
 
 
 @torch.inference_mode()
-def fold_sequence(sequence, device):
+def fold_sequence(sequence, device, *, model=None):
     sequence = normalize_sequence(sequence)
-    model = load_pretrained_model(device)
+    if model is None:
+        model = load_pretrained_model(device)
     return positions_to_pdb(predict_positions(model, sequence), sequence)
